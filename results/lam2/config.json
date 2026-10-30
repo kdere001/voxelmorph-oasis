@@ -1,0 +1,25 @@
+{
+ "data_dir": "data/OASIS",
+ "cache_dir": "data/cache",
+ "out_dir": "results",
+ "shape": [
+  40,
+  56,
+  48
+ ],
+ "n_subjects": 40,
+ "n_val": 8,
+ "seed": 0,
+ "steps": 3000,
+ "lr": 0.001,
+ "val_every": 50,
+ "grad_clip": 1.0,
+ "lambdas": [
+  0.01,
+  0.1,
+  0.5,
+  2.0,
+  8.0
+ ],
+ "lambda": 2.0
+}

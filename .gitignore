@@ -1,0 +1,9 @@
+# OASIS scans are not redistributed here: its Data Use Agreement restricts sharing.
+# See the README for how to get them. Raw scans and preprocessed files stay local.
+data/
+
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+.DS_Store
