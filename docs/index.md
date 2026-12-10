@@ -1,162 +1,174 @@
 ---
 layout: default
-title: Unsupervised deformable registration of brain MRI
+title: Unsupervised deformable and diffeomorphic registration of brain MRI
 ---
 
-<!--
-HOW TO USE THIS SKELETON
-- Every "> **[write]**" block is a note for you: replace it with your own prose, then delete it.
-  The notes list what the section should cover and the exact numbers; they are not text to keep.
-- Tables, figures, equations and references are already in place. Edit them freely.
-- Math: write $$ ... $$ both inline and on its own line (kramdown + MathJax). Single $ does not work.
-- Figure files are in docs/figures/ (made by results.ipynb and diffeo_explainer.py).
-- Length: 1,500-2,500 words is plenty.
--->
-
-# Unsupervised deformable registration of brain MRI
+# Unsupervised deformable and diffeomorphic registration of brain MRI
 
 Kaan Dere · [code](https://github.com/kdere001/voxelmorph-oasis) ·
 [results notebook](https://github.com/kdere001/voxelmorph-oasis/blob/main/results.ipynb)
 
 ## Abstract
 
-> **[write]** About 150 words, one paragraph:
-> - Task: align two brain MRI scans of different people (inter-subject registration).
-> - What you built: VoxelMorph from scratch in PyTorch, trained without labels (image
->   similarity + smoothness), plus the diffeomorphic variant (velocity field, scaling and squaring).
-> - Data and protocol: Learn2Reg 2021 OASIS, 414 labelled subjects, scored on the 19 official
->   validation pairs at 1 mm.
-> - Headline: Dice 0.572 → 0.720 (diffeo λ=0.1) with 0 folded voxels in all 19 pairs; the
->   plain network reaches the same Dice (0.721) only with 0.45 % folded voxels.
-> - Comparison: matches a tuned classical method (diffeomorphic Demons, 0.719) with half the
->   per-pair spread; about 54 % of the gain of the published VoxelMorph-huge (0.847).
-> - Second seed: retraining plain λ=0.03 and diffeo λ=0.1 with another seed confirms it.
->   Averaged over the two seeds both reach Dice 0.717; diffeo still has 0 folds (plain 0.49 %).
->   Seed-to-seed differences (0.007-0.009) are larger than the plain-diffeo difference (±0.001).
+Deformable registration finds the spatial map that aligns one image with another. This project
+reimplements VoxelMorph from scratch in PyTorch: a small U-Net (272k parameters) that predicts
+the deformation between two brain MRI scans of different people in a single forward pass,
+trained only on image similarity and a smoothness penalty, never on labels. It also implements
+the diffeomorphic variant, in which the network predicts a velocity field that is integrated by
+scaling and squaring. On the Learn2Reg 2021 OASIS task (414 subjects, scored at 1 mm on the 19
+official validation pairs), the diffeomorphic network raises Dice over 35 brain structures from
+0.572 to 0.720 with no folded voxels in any pair; the best plain network reaches the same Dice
+(0.721) only by folding 0.45 % of brain voxels. Both match a tuned diffeomorphic Demons baseline
+(0.719) with less spread across pairs, and recover about 54 % of the Dice gain of the much larger
+published VoxelMorph-huge. A second training seed confirms the picture (0.717 for both) and shows
+that run-to-run variation (about 0.008) exceeds the plain–diffeomorphic gap: the result is equal
+accuracy without folding, not higher accuracy.
 
 ## 1. Introduction
 
-> **[write]** 3-4 short paragraphs:
-> - Why registration matters: comparing anatomy across people, atlases, longitudinal change,
->   and (your angle) radiotherapy, where contours are carried from one scan to another.
-> - Classical methods optimise a deformation separately for every pair (slow: seconds to
->   hours); VoxelMorph trains a network once and then outputs the field in one forward pass.
-> - The problem with a free displacement field: it can fold (det J ≤ 0), which no real
->   tissue does. The diffeomorphic variant guarantees an invertible map by construction.
-> - The question of this project: how does the smoothness weight λ trade accuracy against
->   plausible deformations, and does the diffeomorphic version remove that trade-off?
-> - Contributions, as a short list: from-scratch implementation checked against the official
->   protocol; λ sweep; diffeomorphic extension; classical baseline; second seed.
+Comparing anatomy across people needs a common coordinate system. Registration provides it: it
+maps one scan onto another so that the same structures line up, which underlies atlas-based
+segmentation, population studies and the measurement of change over time. In radiotherapy,
+contours drawn on a planning scan are carried to later scans by deformable registration so that
+treatment can follow the patient's changing anatomy; an error in the map becomes an error in
+where the dose goes.
+
+Classical methods such as Demons solve an optimisation problem separately for every pair of
+images, which takes seconds to hours per pair. VoxelMorph [1] turns registration into a learning
+problem. A network is trained once, without labels, on many pairs, and afterwards predicts the
+deformation for a new pair in one forward pass.
+
+A network that outputs a free displacement field has no reason to produce a physically plausible
+map. It can fold, meaning the neighbouring points can cross. This makes the Jacobian determinant $$\det J$$ zero or
+negative, and the map is no longer invertible, which no real tissue does. The usual remedy is a
+smoothness penalty with weight $$\lambda$$, which trades accuracy against regularity. The
+diffeomorphic variant [2] instead rules folding out by construction.
+
+This project asks how $$\lambda$$ trades accuracy against plausible deformations, and whether the
+diffeomorphic formulation removes that trade-off. Its contributions are:
+
+- a from-scratch implementation, checked against the official Learn2Reg protocol;
+- a sweep of the smoothness weight for the plain network (four values) and the diffeomorphic one (two);
+- the diffeomorphic extension, computed by scaling and squaring;
+- a classical baseline tuned on separate pairs and timed on the same hardware;
+- a second training seed for the headline configurations.
 
 <video src="figures/registration_loop.mp4" poster="figures/registration_loop_poster.png"
        autoplay loop muted playsinline style="display:block; width:100%; margin:0 auto"></video>
 
-> **[write]** Caption for the registration loop (10 s, `animation/registration_loop.py`). Facts:
-> a real pair from the evaluation set (moving 0402, fixed 0401), one coronal slice at 1 mm; four
-> structures outlined from the dataset's labels (lateral ventricles, hippocampus, thalamus,
-> putamen), moving solid, fixed dashed. Laid over the fixed image at half opacity the two brains
-> do not line up: edges double and the outlines miss. The moving image is then deformed by this
-> project's diffeomorphic network (λ = 0.1), shown along its flow $$\exp(a\,v)$$ for $$a$$ from 0
-> to 1, so every frame is a real partial deformation; the outlines settle onto the fixed ones
-> and the overlay sharpens. Dice of the four structures on this slice: 0.56 → 0.79 (the
-> network's mean over all 35 structures and 19 pairs is 0.720, Table 1). Registration only ever
-> sees the images; the labels are used for scoring.
+*Animation 1. Registration of one real evaluation pair (moving #0402, fixed #0401), one coronal
+slice at 1 mm. Four structures are outlined from the dataset's labels: moving solid, fixed dashed.
+Laid over the fixed image at half opacity, the brains do not line up: edges double and the outlines
+miss. The moving image is then deformed by this project's diffeomorphic network along its own flow,
+$$\exp(a\,v)$$ for $$a$$ from 0 to 1, so every frame is a real partial deformation. The outlines
+settle onto the fixed ones (Dice of these four structures on this slice: 0.56 → 0.79). The network
+only ever sees the images; the labels are used for scoring.*
 
 ## 2. Methods
 
 ### 2.1 Data and split
 
-> **[write]** Cover:
-> - Learn2Reg 2021 Task 3 (OASIS, prepared by Hoopes and Dalca for HyperMorph): T1 brain MRI,
->   skull-stripped, affinely aligned, 160×224×192 at 1 mm, 35 anatomical labels.
->   Release v1.1 of the dataset: 414 labelled subjects.
-> - Split by subject, fixed before any training: train 0001-0384 (384 subjects, about 147,000
->   ordered pairs), selection 0385-0394 (90 pairs, only used to pick the checkpoint and to tune
->   Demons), report on the 19 official validation pairs (fixed 0395-0413, moving the next
->   subject), never seen in training or selection.
-> - Training at half resolution (80×112×96, 2 mm); every score is computed at 1 mm (field
->   upsampled, original labels warped with nearest neighbour), so numbers are on the same scale
->   as the challenge and the published results.
-> - Labels are never used in training: they are an independent check.
+The data are the OASIS brain MRI scans of Learn2Reg 2021 Task 3 [3], prepared by Hoopes and Dalca
+for HyperMorph [4]: T1-weighted, skull-stripped and affinely aligned, 160×224×192 voxels at 1 mm,
+with 35 anatomical labels (release v1.1, 414 labelled subjects [11]). The split is by subject and
+was fixed before any training. Subjects #0001–#0384 are used for training, which gives about 147,000
+ordered pairs. Subjects #0385–#0394 (90 pairs) are used only to choose the checkpoint and to tune the
+baseline. Results are reported on the 19 official validation pairs (fixed #0395–#0413, moving the next
+subject), which were not used before the final scoring.
+
+The networks are trained at half resolution (80×112×96, 2 mm voxels). Every score is computed at
+1 mm: the predicted field is upsampled and the original labels are warped with nearest-neighbour
+interpolation, as in the challenge's evaluation code, so the numbers are on the same scale as the
+published results. Labels never enter training, so they give an independent check of the
+alignment.
 
 ### 2.2 Model and loss
 
-> **[write]** Cover, with the equations below:
-> - A U-Net (272,003 parameters) takes the moving and fixed image (2 channels) and outputs a
->   3-channel displacement field $$u$$.
-> - Spatial transformer: the moving image is resampled at $$x + u(x)$$ with trilinear
->   interpolation (grid_sample), which is differentiable, so the whole thing trains end to end.
-> - Loss: image similarity after warping plus λ times a smoothness penalty on the field.
-> - Training: Adam, learning rate 1e-3, batch of one pair, 4,000 steps, gradient clipping at 1.0;
->   checkpoint with the lowest selection-pair image error is kept.
-> - λ swept over 2, 0.5, 0.1, 0.03.
+A U-Net [8] with 272,003 parameters takes the moving image $$M$$ and the fixed image $$F$$ as two
+input channels and outputs a three-channel displacement field $$u$$. A spatial transformer [9]
+resamples the moving image at $$x + u(x)$$ with trilinear interpolation; because this resampling
+is differentiable, the whole model trains end to end. The loss is the mean squared intensity
+difference after warping plus $$\lambda$$ times the mean squared spatial derivative of the field:
 
 $$
 \mathcal{L}(F, M) = \frac{1}{|\Omega|}\sum_{x \in \Omega} \big(F(x) - M(x + u(x))\big)^2
-\;+\; \lambda \,\frac{1}{|\Omega|}\sum_{x \in \Omega} \lVert \nabla u(x) \rVert^2
+\;+\; \frac{\lambda}{3} \sum_{d=1}^{3} \frac{1}{|\Omega|}\sum_{x \in \Omega} \lVert \partial_d u(x) \rVert^2
 $$
+
+Here $$\Omega$$ is the set of voxels of the image grid and $$|\Omega|$$ their number, and
+$$\partial_d u$$ is the finite difference of the field between neighbouring voxels along axis
+$$d$$.
+
+Training uses Adam with learning rate $$10^{-3}$$, one pair per step, 4,000 steps and gradient
+clipping at norm 1.0. The checkpoint with the lowest image error on the 90 selection pairs is kept
+(Appendix A). For the plain network $$\lambda$$ takes the values 2, 0.5, 0.1 and 0.03.
 
 ### 2.3 Diffeomorphic extension
 
-> **[write]** The physics story (this is where your background shows):
-> - The network outputs a stationary velocity field $$v$$; the deformation is the flow of the
->   ODE below at $$t = 1$$, $$\varphi = \exp(v)$$.
-> - Uniqueness of ODE solutions (Picard-Lindelöf) means two trajectories never cross, so
->   $$\varphi$$ is invertible; Liouville's formula gives $$\det J > 0$$ everywhere.
-> - Computed by scaling and squaring: start from $$v / 2^7$$ (small, so a single step is
->   accurate) and compose the field with itself 7 times. Composition is done with the same
->   warp function, so it stays differentiable.
-> - The smoothness loss is applied to $$v$$, so λ is not on the same scale as for the plain
->   network: compare diffeo and plain by outcome, not by λ.
-> - Figure 1 shows the difference on a toy swirl.
+In the diffeomorphic variant the network's output is read as a stationary velocity field $$v$$.
+Each point $$x$$ is carried along a trajectory $$\varphi_x(t)$$ that solves the ordinary
+differential equation below: $$t$$ is the variable of the equation and $$x$$ is the starting
+point. Taking every point's position at a fixed time gives the map
+$$\varphi_t : x \mapsto \varphi_x(t)$$, and the deformation is the map at $$t = 1$$, written
+$$\varphi = \varphi_1 = \exp(v)$$. Two properties follow from the ODE. By uniqueness of solutions
+(Picard–Lindelöf), two trajectories never cross, so $$\varphi$$ is invertible. By Liouville's
+formula, the Jacobian determinant is the exponential of the divergence accumulated along the
+trajectory, so it stays strictly positive everywhere:
 
 $$
-\frac{d\varphi_t(x)}{dt} = v\big(\varphi_t(x)\big), \quad \varphi_0(x) = x, \qquad
-\det J_{\varphi_t}(x) = \exp\!\Big(\int_0^t \nabla \cdot v\big(\varphi_s(x)\big)\, ds\Big) > 0
+\frac{d\varphi_x(t)}{dt} = v\big(\varphi_x(t)\big), \quad \varphi_x(0) = x, \qquad
+\det J_{\varphi_t}(x) = \exp\!\Big(\int_0^t \nabla \cdot v\big(\varphi_x(s)\big)\, ds\Big) > 0
 $$
+
+The flow is computed by scaling and squaring [7]. The field is first divided by $$2^7$$, which is
+small enough that a single step is accurate, and then composed with itself seven times. Each
+composition uses the same warp function as the image, so the computation stays differentiable:
 
 $$
 \varphi_{1/2^7} \approx \mathrm{id} + \frac{v}{2^7}, \qquad
 \varphi_{1/2^{k-1}} = \varphi_{1/2^{k}} \circ \varphi_{1/2^{k}} \quad (k = 7, \dots, 1)
 $$
 
+The smoothness penalty is applied to $$v$$, not to the final displacement, so the same
+$$\lambda$$ does not mean the same strength in the two models; they are compared by outcome, not by
+$$\lambda$$. The diffeomorphic network is trained with $$\lambda$$ = 0.1 and 0.03.
+
 <video src="figures/diffeo_loop.mp4" poster="figures/diffeo_loop_poster.png"
        autoplay loop muted playsinline style="display:block; width:70%; margin:0 auto"></video>
 
-> **[write]** Caption for the loop (13 s, `animation/diffeo_loop.py`). Facts: one 2D swirl
-> field used two ways. Plain, $$x \mapsto x + u(x)$$: each point jumps along one straight arrow; the
-> jumps overshoot the curve and 14 % of the area folds (red). Diffeomorphic,
-> $$x \mapsto x + \int_0^1 v(x_t)\,dt \approx x + \sum_k v(x_k)\,\Delta t$$ with $$x_0 = x$$: the
-> same field is a velocity; each point takes 10 small steps ($$\Delta t = 1/10$$), each along
-> $$v$$ where it has got to, stacked tip to tail; their sum (blue) is the final displacement,
-> and nothing folds. The integral is over time along the point's path, not over space.
-> VoxelMorph computes the same map by scaling and squaring (7 compositions of $$v/2^7$$).
+*Animation 2. One 2D swirl field used two ways. Plain, $$x \mapsto x + u(x)$$: each point jumps
+along one straight arrow, the jumps overshoot the curve and 14 % of the area folds (red).
+Diffeomorphic, $$x \mapsto x + \int_0^1 v(x_t)\,dt \approx x + \sum_k v(x_k)\,\Delta t$$ with
+$$x_0 = x$$: the same field is a velocity, and each point takes 10 small steps, each along the field
+where it has got to. The steps stack tip to tail, their sum (blue) is the final displacement, and
+nothing folds.*
 
 ### 2.4 Classical baseline: diffeomorphic Demons
 
-> **[write]** Cover:
-> - SimpleITK's diffeomorphic Demons (Vercauteren et al. 2009) on the same half-resolution
->   images, field upsampled and scored exactly like the networks.
-> - Only the field smoothing σ was tuned, by Dice on 9 selection pairs (0385-0394): σ ∈ {0.5,
->   0.75, 1, 1.5, 2} at 100 iterations and σ ∈ {0.5, 0.75, 1} at 200; chosen σ = 0.75, 100
->   iterations (selection Dice 0.717; 200 iterations scored lower).
-> - Tuning on labels gives Demons an advantage the networks did not get, so the comparison
->   is conservative for the networks.
+The baseline is SimpleITK's [10] diffeomorphic Demons [6], run on the same half-resolution images,
+with its field upsampled and scored exactly like the networks'. Only the field smoothing
+$$\sigma$$ and the number of iterations were tuned, by Dice on nine selection pairs (#0385–#0394):
+$$\sigma \in \{0.5, 0.75, 1, 1.5, 2\}$$ at 100 iterations and $$\sigma \in \{0.5, 0.75, 1\}$$ at 200.
+The chosen setting is $$\sigma = 0.75$$ with 100 iterations (selection Dice 0.717); 200 iterations
+scored lower. Tuning on labels gives Demons an advantage the networks did not get, so the
+comparison is conservative for the networks.
 
 ### 2.5 Evaluation
 
-> **[write]** Cover:
-> - Learn2Reg metrics on the 19 pairs: Dice over 35 labels (a label missing from either scan
->   is left out), DSC30, HD95, SDlogJ; plus folded voxels (det J ≤ 0) inside the brain mask,
->   image MSE at 1 mm, and runtime.
-> - Where the implementation differs from the challenge code: HD95 is the plain 95th
->   percentile over surface voxels (the challenge weights by surface area); DSC30 is reported
->   both as the 30th percentile of per-pair Dice (challenge code) and as the mean of the lowest
->   30 % of pair×structure Dice (the definition that gives 0.30 for no registration, close to
->   the challenge's 0.27 on its test set).
-> - Protocol check: no-registration Dice 0.572 here vs 0.56 reported by the challenge on its
->   test set.
-> - Paired comparisons over the 19 pairs: paired t-test and Wilcoxon signed-rank.
+The metrics follow the challenge. Dice measures overlap: for each of the 35 labels it is twice the
+volume shared by the warped and the fixed structure divided by the sum of their volumes, averaged
+over labels (a label missing from either scan is left out). The 95th-percentile Hausdorff distance
+(HD95) measures how far the boundaries still are from each other, in millimetres: for every boundary
+voxel of the warped structure it takes the distance to the nearest boundary voxel of the fixed one,
+and the other way round, keeps the 95th percentile of each set so that a few stray voxels do not
+dominate, takes the larger of the two, and averages over labels. The standard deviation of the log
+Jacobian determinant (SDlogJ) measures how unevenly the map stretches and compresses tissue. In
+addition I report the share of brain voxels where the map folds ($$\det J \le 0$$, inside the fixed
+brain mask), the image MSE at 1 mm, and the time per registration. One detail differs from the
+challenge code: HD95 takes the plain percentile over boundary voxels, whereas the challenge weights
+each boundary element by its area. As a check of the protocol, no registration gives Dice 0.572
+here, against 0.56 reported by the challenge on its test set. Methods are compared over the 19 pairs
+with paired t-tests and Wilcoxon signed-rank tests.
 
 ## 3. Results
 
@@ -178,131 +190,195 @@ $$
 | VoxelMorph-huge, full res. (published) | 0.847 ± 0.014 | | 1.55 | 0.133 | | | | |
 | TransMorph-Large, full res. (published) | 0.862 ± 0.014 | | 1.43 | | | | | |
 
-> **[write]** Caption for Table 1. Facts: mean ± SD over the 19 official validation pairs,
-> scored at 1 mm; SDlogJ as computed by the Learn2Reg code; folded voxels inside the fixed brain
-> mask; GPU = M2 GPU, CPU = 4 threads of the same M2 for every method; published rows from
-> Chen et al. 2022 on the same 19 pairs. The full table (DSC30, image MSE, pairs improved) is in
-> `docs/figures/metrics_table.md`. Seed-1 rows: the same configuration retrained with another
-> seed (initial weights and training-pair order); † blew up during training, kept checkpoint
-> from step 1,500. CPU time was measured for the seed-0 runs; the seed-1
-> runs are the same network.
+*Table 1. Mean ± SD over the 19 official validation pairs, scored at 1 mm. Folded voxels are
+counted inside the fixed brain mask. Times are for one registration including upsampling to 1 mm,
+on the M2 GPU or on 4 CPU threads of the same machine for every method (CPU time was measured for
+the seed-0 runs; the seed-1 runs are the same network). Seed-1 rows retrain the same configuration
+with another seed, which changes the initial weights and the order of the training pairs; † this run
+blew up during training and its kept checkpoint is from step 1,500. Published rows are from Chen et
+al. [5] on the same 19 pairs.*
 
 ![Dice, folding and SDlogJ against λ](figures/fig2_accuracy_regularity.png)
 
-> **[write]** Caption for Figure 2 (accuracy vs regularity) and the paragraph that reads it:
-> - Plain: Dice rises as λ falls (0.601 → 0.680 → 0.715 → 0.721) but folding appears below
->   λ = 0.5 and jumps to 0.45 % at λ = 0.03; SDlogJ rises the same way.
-> - Diffeo: Dice 0.720 / 0.718 at λ = 0.1 / 0.03 with zero folded voxels in every pair.
-> - Demons (dotted line): 0.719, no folds.
-> - Below λ ≈ 0.1 the plain network keeps reducing image error (MSE 6.97 → 4.98 ×10⁻³, i.e.
->   61 % → 72 % below no registration) while Dice gains only +0.006 (15/19 pairs, Wilcoxon
->   p = 0.087): a looser field buys image similarity, not anatomy, plus folds.
-> - Folded voxels per pair: plain λ0.03 median 8,930 (range 3,926-16,770), plain λ0.1 median
->   523 (14-4,973), both in all 19 pairs; diffeo 0 in every pair (det J stays positive).
+*Figure 1. Dice, folded brain voxels and SDlogJ against the smoothness weight, mean ± SD over the
+19 pairs. Dotted: tuned Demons; dashed: no registration.*
+
+For the plain network, Dice rises as $$\lambda$$ falls (0.601, 0.680, 0.715, 0.721), but folding
+appears below $$\lambda$$ = 0.5 and grows to 0.45 % of brain voxels at $$\lambda$$ = 0.03, with
+SDlogJ rising the same way (Figure 1). In absolute terms that is a median of 8,930 folded voxels per
+pair at $$\lambda$$ = 0.03 (range 3,926–16,770) and 523 at $$\lambda$$ = 0.1, in every one of the
+19 pairs. The diffeomorphic network reaches the same accuracy, Dice 0.720 and 0.718 at
+$$\lambda$$ = 0.1 and 0.03, with no folded voxel in any pair. Below $$\lambda \approx 0.1$$ the
+plain network mostly buys image similarity rather than anatomy: its image error falls from 6.97 to
+4.98 × 10⁻³ (from 61 % to 72 % below no registration), while Dice gains only 0.006 (better on 15 of
+19 pairs, Wilcoxon p = 0.087). The diffeomorphic model reaches the same Dice at a higher image error
+(7.60 × 10⁻³), so lower image error does not by itself mean better anatomical alignment.
 
 ### 3.2 Statistical comparison
 
-> **[write]** One short paragraph with these paired results over the 19 pairs:
-> - diffeo λ0.1 − plain λ0.1: +0.0052 Dice, better on 12/19, t-test p = 0.046, Wilcoxon p = 0.073.
-> - plain λ0.03 − diffeo λ0.1: +0.0011 (not significant).
-> - diffeo λ0.03 − plain λ0.03: −0.0029, p = 0.21. diffeo λ0.03 − diffeo λ0.1: −0.0019, p = 0.89.
-> - Each network vs Demons: differences −0.004 to +0.002, all p > 0.37.
-> - Second seed (Table 1; full table in `docs/figures/seed_table.md`): the same configuration retrained with seed 1
->   scores lower by 0.0086 (plain λ0.03, 13/19 pairs, Wilcoxon p = 0.036) and 0.0065 (diffeo
->   λ0.1, p = 0.16). Plain λ0.1 drops by 0.023, but that seed-1 run blew up at step 1,750 and
->   its kept checkpoint is from step 1,500, so it is not a clean replicate.
-> - Within each seed, plain λ0.03 − diffeo λ0.1 is +0.0010 (seed 0) and −0.0011 (seed 1), both
->   p = 0.68; averaged over the two seeds both are 0.717.
-> - So training randomness moves Dice by about 0.008: more than every plain vs diffeo difference
->   at λ ≤ 0.1, including the +0.005 above (seed 0 only). The per-pair tests do not include this
->   source of variance: two seeds of one configuration already "differ" at p = 0.036.
-> - Seed-averaged networks vs Demons: −0.002 (plain λ0.03, p = 0.35; diffeo λ0.1, p = 0.62).
-> - What holds in both seeds: diffeo has 0 folds in every pair, plain λ0.03 folds in every pair
->   (0.45 % and 0.53 %); diffeo has the better worst pair (0.653 vs 0.618, seed-averaged) and
->   about half the SDlogJ (0.043 vs 0.074).
+At equal $$\lambda$$ = 0.1, the diffeomorphic network scores 0.0052 higher than the plain one
+(better on 12 of 19 pairs; paired t-test p = 0.046, Wilcoxon p = 0.073). The best plain and best
+diffeomorphic networks are indistinguishable (plain $$\lambda$$ = 0.03 minus diffeo
+$$\lambda$$ = 0.1: +0.0011), and so are the two diffeomorphic runs (−0.0019, p = 0.89). Every
+network with $$\lambda \le 0.1$$ is within −0.004 to +0.002 of Demons (all p > 0.37).
+
+The second seed puts these differences in proportion. Retraining the same configuration lowers
+Dice by 0.0086 for plain $$\lambda$$ = 0.03 (13 of 19 pairs, Wilcoxon p = 0.036) and by 0.0065 for
+diffeo $$\lambda$$ = 0.1 (p = 0.16). Plain $$\lambda$$ = 0.1 drops by 0.023, but that run blew up
+at step 1,750 and is not a clean replicate. Within each seed, plain $$\lambda$$ = 0.03 and diffeo
+$$\lambda$$ = 0.1 differ by +0.0010 and −0.0011 (both p = 0.68), and averaged over the two seeds
+both score 0.717, against 0.719 for Demons (p = 0.35 and 0.62). Training randomness therefore moves
+Dice by about 0.008, more than any difference between the networks at $$\lambda \le 0.1$$,
+including the +0.005 above. The per-pair tests do not include this source of variance: two seeds of
+one configuration already "differ" at p = 0.036. What holds in both seeds is the structure of the
+deformation: the diffeomorphic network has no folds in any pair, the plain $$\lambda$$ = 0.03
+network folds in every pair (0.45 % and 0.53 %), and the diffeomorphic network has the better worst
+pair (0.653 vs 0.618, averaged over seeds) and about half the SDlogJ (0.043 vs 0.074).
 
 ### 3.3 Per pair and per structure
 
 ![Dice per pair](figures/fig3_per_pair.png)
 
-> **[write]** Figure 3 caption and reading:
-> - Every network with λ ≤ 0.5 improves all 19 pairs; Demons improves 18/19 (0407 ← 0408
->   gets worse than no registration, 0.529).
-> - Per-pair SD: 0.035 (diffeo λ0.1) and 0.048 (plain λ0.03) vs 0.078 for Demons; worst pair
->   0.657 vs 0.529. Same mean, but the networks are more consistent.
-> - The hardest pair for the networks is 0406 ← 0407 (highlighted).
+*Figure 2. Dice of each of the 19 pairs (dots, one grey line per pair) and the mean (bar) for every
+method. The dark line is the pair with the lowest Dice under the diffeomorphic network.*
+
+The means hide a difference in consistency (Figure 2). Every network with $$\lambda \le 0.5$$
+improves all 19 pairs, while Demons improves 18 and makes one worse than no registration
+(#0407 ← #0408, Dice 0.529). The spread across pairs is 0.035 for the diffeomorphic network and 0.048
+for the plain one, against 0.078 for Demons, and the worst pair scores 0.657 against 0.529. The
+networks and Demons have the same mean, but the networks are more reliable. Boundary distances tell
+the same story: on average HD95 is 2.83 mm for the diffeomorphic network against 3.03 mm for Demons
+(better on 11 of 19 pairs, Wilcoxon p = 0.42), but in the worst pair Demons leaves boundaries
+4.62 mm apart against 3.93 mm. The hardest pair for the networks is #0406 ← #0407.
 
 ![Dice per structure](figures/fig4_per_structure.png)
 
-> **[write]** Figure 4 caption and reading (left and right merged, 19 structures):
-> - Plain λ0.03 is better on large, high-contrast structures: cortex 0.686 vs 0.625, cerebral
->   white matter 0.812 vs 0.767.
-> - Diffeo λ0.1 is better on small deep structures: pallidum 0.829 vs 0.775, ventral DC 0.828
->   vs 0.808, accumbens 0.749 vs 0.730, putamen 0.840 vs 0.826.
-> - Interpretation: the folding plain field can fit the folded cortical ribbon more closely;
->   the smooth invertible field keeps small structures intact.
-> - Demons looks like plain: best on cortex (0.688) and white matter (0.803), weaker on deep
->   structures (pallidum 0.713, ventral DC 0.725, thalamus 0.817 vs 0.873 for diffeo).
-> - Smallest and hardest: vessel (0.27-0.37) and inferior lateral ventricle (0.35-0.42).
+*Figure 3. Dice per anatomical structure (left and right merged), mean over the 19 pairs, sorted by
+the diffeomorphic network; right, mean structure volume.*
+
+The two networks fail differently (Figure 3). The plain $$\lambda$$ = 0.03 network is better on
+large, high-contrast structures: cerebral cortex 0.686 against 0.625, cerebral white matter 0.812
+against 0.767. The diffeomorphic network is better on small deep structures: pallidum 0.829 against
+0.775, ventral diencephalon 0.828 against 0.808, accumbens 0.749 against 0.730, putamen 0.840
+against 0.826. A plausible reading is that the folding field can follow the convoluted cortical
+ribbon more closely, while the smooth invertible field keeps small structures intact. Demons
+resembles the plain network: best on cortex (0.688) and white matter (0.803), weaker on deep
+structures (pallidum 0.713, ventral diencephalon 0.725, thalamus 0.817 against 0.873 for the
+diffeomorphic network). The smallest structures are the hardest for every method: vessel (0.27–0.37)
+and inferior lateral ventricle (0.35–0.42).
 
 ### 3.4 Examples
 
 ![Median example registration](figures/fig5_example_median.png)
 
-> **[write]** Figure 5 caption: median pair (fixed 0410, moving 0411), coronal slice 114 at 1 mm,
-> chosen where the plain model folds most. Left: moving and fixed with five structures outlined,
-> for reference. Middle: |fixed − moving| before (Dice 0.631) and |fixed − warped| after the
-> diffeomorphic model (Dice 0.719), same colour scale. Right: det J of the plain λ0.03 field
-> (8,930 folded voxels in this pair, outlined) and the diffeo λ0.1 field (0).
+*Figure 4. The pair with the median Dice (fixed #0410, moving #0411), coronal slice 114 at 1 mm, chosen
+where the plain model folds most. Left: moving and fixed images with five structures outlined.
+Middle: absolute difference to the fixed image before registration (Dice 0.631) and after the
+diffeomorphic network (Dice 0.719), same colour scale. Right: $$\det J$$ of the plain
+$$\lambda$$ = 0.03 field, with its 8,930 folded voxels in this pair outlined, and of the
+diffeomorphic $$\lambda$$ = 0.1 field, which has none.*
 
-Lowest-Dice pair (fixed 0406, moving 0407, slice 97; Dice 0.525 → 0.657; plain 16,058 folded
-voxels, diffeo 0): [figure 6](figures/fig6_example_worst.png).
+The lowest-Dice pair (fixed #0406, moving #0407, slice 97; Dice 0.525 → 0.657; 16,058 folded voxels
+for the plain network, none for the diffeomorphic one) is shown in
+[Figure 5](figures/fig6_example_worst.png).
 
 ### 3.5 Runtime and training cost
 
-> **[write]** Cover:
-> - One registration including upsampling to 1 mm: about 0.3 s on the M2 GPU for every
->   network; on the same 4 CPU threads, about 4 s for a network vs 6.1 s for Demons. The
->   speed advantage comes mostly from the GPU, not from the method; scaling and squaring adds
->   little at half resolution.
-> - Training: about 2.4 h per 4,000-step run on the M2 (2.2 s/step), roughly 15 h for the six
->   main runs and 7.5 h for the three second-seed runs (22.2 h for nine runs). No paid compute.
-> - Full resolution was measured and ruled out: one training step took 130 s and 13.4 GB of
->   GPU memory on a 16 GB machine (about 6 days for 4,000 steps).
+One registration, including upsampling the field to 1 mm, takes about 0.3 s for every network on
+the M2 GPU. On the same four CPU threads a network takes about 4 s and Demons 6.1 s, so at this
+resolution much of the measured speed-up comes from the GPU; scaling and squaring adds little. Each
+4,000-step training run took about 2.4 h on the M2 (2.2 s per step): about 15 h for the six main
+runs and 7.5 h for the three second-seed runs, 22.2 h in total, with no paid compute. Full
+resolution was measured and ruled out on this machine: one training step took 130 s and 13.4 GB of
+GPU memory on a 16 GB machine, which would be about six days for 4,000 steps.
+
+The two approaches spend their computation at different times. Demons solves an optimisation
+problem for every new pair: each of its 100 iterations computes a correction from the intensity
+difference and the image gradient at every voxel, adds it to the field and smooths the result, and
+the next pair starts again from the identity. The network pays for this optimisation once, during
+training, over many pairs; registering a new pair is then a fixed sequence of convolutions (plus
+seven compositions for the diffeomorphic model), with no iterations and no convergence check, which
+suits a GPU well. Training parallelises too, since pairs are independent and a batch can be split
+across GPUs; on one or two dedicated GPUs with more memory than the M2, full-resolution training
+would no longer be limited by memory (not measured here).
+
+For $$N$$ pairs the network costs $$T_\text{train} + N\,t_\text{net}$$ and Demons
+$$N\,t_\text{Demons}$$. Both per-pair times grow roughly with the number of voxels, so going from
+2 mm to 1 mm multiplies them by about 8 (for Demons at a fixed number of iterations; finer images
+usually need more). Table 2 puts the measured times next to these estimates and to published 1 mm
+times for VoxelMorph and two widely used classical tools.
+
+| method | per pair, 2 mm (measured) | per pair, 1 mm | 1,000 pairs at 1 mm |
+|---|---|---|---|
+| network, GPU | 0.3 s | 0.45 s (published VoxelMorph [2]) | ≈ 8 min |
+| network, CPU (4 threads) | ≈ 4 s | ≈ 30 s (estimate; 57 s published [2]) | ≈ 9 h |
+| Demons, CPU (4 threads) | 6.1 s | ≈ 50 s (estimate, 100 iterations) | ≈ 14 h |
+| NiftyReg, CPU | - | 2,347 s (published [2]) | ≈ 27 days |
+| ANTs SyN, CPU | - | 9,059 s (published [2]) | ≈ 105 days |
+
+*Table 2. Registration time per pair. 2 mm: measured on the M2 (Table 1). 1 mm: this project's
+times scaled by the eightfold voxel count, or published times from Dalca et al. [2], measured on
+different hardware. Training time (2.4 h per run here) is paid once and is not included.*
+
+The network's advantage is in throughput and waiting time, not in a single registration done once:
+on this laptop at 2 mm, the 2.4 h of training pays for itself against Demons only after about 1,500
+registrations. The advantage grows with resolution and against slower classical methods: at 1 mm a
+published VoxelMorph registers a pair in under half a second on a GPU, where ANTs SyN takes about
+2.5 hours on a CPU [2]. Where the result is needed while the patient waits, as in online adaptive
+radiotherapy, that difference decides which method can be used at all. The speed is not bought with
+reliability either: at the same mean Dice, the networks improved all 19 pairs, while Demons made one
+pair worse than no registration (Figure 2).
 
 ## 4. Discussion
 
-> **[write]** What can be claimed, and how strongly:
-> 1. The pipeline works and follows the challenge protocol (no-registration Dice 0.572 vs 0.56).
-> 2. The diffeomorphic network gives the same accuracy as the best plain network with zero
->    folds: the main result.
-> 3. Below λ ≈ 0.1, loosening the plain field buys image similarity, not anatomy.
-> 4. A 272k-parameter network matches tuned Demons in one forward pass, more consistently.
->
-> What cannot be claimed:
-> - Any ranking by Dice among the networks at λ ≤ 0.1: differences are ≤ 0.005, while retraining
->   with another seed moves Dice by 0.007-0.009.
-> - Why we reach 54 % of VoxelMorph-huge's gain: it is larger, trained at full resolution and
->   much longer; this project did not separate those factors.
-> - A precise optimal λ, or an equivalence between plain and diffeo λ.
-> - Exact equality with challenge HD95 / DSC30 (implementation differences above).
->
-> Limitations and next steps: MSE only (LNCC is the usual choice for MRI), half resolution,
-> two seeds for three configurations and one for the rest, Adam instability late in training
-> (loss spikes in plain λ0.5 at step 3,400 and diffeo λ0.03 at 2,890; blow-ups in the seed-1
-> runs of plain λ0.1 at 1,750 and diffeo λ0.1 at 4,000; all kept checkpoints predate them, but
-> the plain λ0.1 seed-1 one is from step 1,500; Appendix A). A lower learning rate or a decay
-> schedule is the obvious fix.
-> Close with the radiotherapy link if you want: contour propagation needs invertible,
-> fold-free maps, which is what the diffeomorphic version gives.
+Four claims are supported. First, the pipeline works and follows the challenge protocol: no
+registration scores 0.572 here against 0.56 on the challenge's test set. Second, and the main
+result, the diffeomorphic network matches the accuracy of the best plain network with no folding at
+all, and this holds across two seeds. Third, below $$\lambda \approx 0.1$$, loosening the plain field
+buys image similarity rather than anatomy, at the cost of folds. Fourth, against the
+optimisation-based baseline, the learned approach is the more promising one on two counts while
+matching its mean accuracy (0.720 against 0.719). It is more consistent: every network with
+$$\lambda \le 0.5$$ improved all 19 pairs, with about half the spread across pairs (0.035 against
+0.078) and a better worst pair (0.657 against 0.529), while tuned Demons made one pair worse than no
+registration. It is also faster where it matters: a new pair takes one forward pass of about 0.3 s
+on a GPU instead of a fresh optimisation, and since the optimisation was paid for once in training,
+the gap widens with the number of pairs and with resolution (Table 2). On a CPU at 2 mm the gap is
+modest (4 s against 6.1 s), and training pays for itself only after about 1,500 registrations.
+
+Several things cannot be claimed. Dice does not rank the networks at $$\lambda \le 0.1$$: their
+differences are at most 0.005, while retraining with another seed moves Dice by 0.007–0.009. Nor
+can this project say why it reaches about 54 % of VoxelMorph-huge's gain: that model is larger,
+trained at full resolution and for much longer, and these factors were not separated. The sweep
+does not locate a precise optimal $$\lambda$$, and plain and diffeomorphic $$\lambda$$ values are not
+equivalent. HD95 is close to, but not identical with, the challenge's implementation.
+
+The main limitations are the loss and the scale. Image similarity is MSE, whereas local normalised
+cross-correlation is the usual choice for MRI; training is at half resolution, with a small model
+and 4,000 steps; three configurations have two seeds and the rest one. Training was also unstable
+late in some runs: loss spikes in plain $$\lambda$$ = 0.5 at step 3,400 and diffeo
+$$\lambda$$ = 0.03 at step 2,890, and blow-ups in the seed-1 runs of plain $$\lambda$$ = 0.1 at step
+1,750 and diffeo $$\lambda$$ = 0.1 at step 4,000. All kept checkpoints predate these events, but the
+plain $$\lambda$$ = 0.1 seed-1 checkpoint is from step 1,500 (Appendix A).
+
+None of these limits is built into the code. Resolution is a single setting (`shape` in `run.py`),
+runs resume from their last checkpoint and train longer when their `steps` is raised, and a finer
+$$\lambda$$ sweep or more seeds means adding entries to the list of experiments. With a larger GPU,
+the same code can train at full resolution, for longer and over a finer grid of $$\lambda$$ values,
+which is what locating the optimal $$\lambda$$ and closing part of the gap to VoxelMorph-huge would
+need.
+
+For the application that motivated this project, the main result is the useful one. Carrying
+contours from one scan to another in radiotherapy needs a map that is invertible and does not fold,
+and the diffeomorphic network provides that at no cost in accuracy.
 
 ## 5. Reproducibility
 
-> **[write]** Short; point to the README for commands. Facts: weights for every run are in
-> `results/half/`; `python run.py eval` re-scores all of them on the 19 pairs (about 20 min on
-> an M2, needs the OASIS download); `python demons.py tune / report / cputime` reruns the
-> baseline (about 25 min CPU); the tutorial notebook's QUICK mode trains a small version in
-> about 2 minutes.
+The weights of every run are in `results/half/`, and the
+[README](https://github.com/kdere001/voxelmorph-oasis#reproduce) lists the commands.
+`python run.py eval` re-scores all models on the 19 pairs in about 20 minutes on an M2 (it needs
+the OASIS download), and `python demons.py tune`, `report` and `cputime` rerun the baseline in
+about 25 minutes on the CPU. The tutorial notebook's QUICK mode trains a small version in about
+two minutes.
 
 ## References
 
@@ -341,11 +417,11 @@ P20 MH071616, U24 RR021382.
 
 ![Training curves](figures/fig1_training.png)
 
-> **[write]** Caption: training loss (grey, running median of 100 steps) and validation loss
-> (colour, the 90 held-out selection pairs, every 250 steps) for each run; both are the image
-> MSE term. Ring = checkpoint kept (lowest validation loss). Two late loss spikes (plain λ0.5 at
-> step 3,400, diffeo λ0.03 at 2,890): the gradient norm sits near 0.005-0.05 for most of
-> training, then jumps far past the clipping threshold of 1.0; clipping rescales the gradient
-> but Adam's per-parameter normalisation still takes an oversized step. Both kept checkpoints
-> predate the spikes. The seed-1 blow-ups behave the same way (gradient norm 86 for plain λ0.1
-> at step 1,639; 355 for diffeo λ0.1 at 3,917).
+*Figure A1. Training loss (grey, running median of 100 steps) and validation loss (colour, the 90
+held-out selection pairs, every 250 steps) for each run; both are the image-MSE term of the loss.
+The ring marks the checkpoint kept (lowest validation loss). The two late loss spikes (plain
+$$\lambda$$ = 0.5 at step 3,400, diffeo $$\lambda$$ = 0.03 at step 2,890) follow the same pattern as
+the seed-1 blow-ups: the gradient norm stays near 0.005–0.05 for most of training, then jumps far
+past the clipping threshold of 1.0 (to 86 and 355 in the two seed-1 runs). Clipping rescales the
+gradient, but Adam's per-parameter normalisation still takes an oversized step. Every kept
+checkpoint predates its spike.*

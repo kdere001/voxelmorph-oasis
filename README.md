@@ -1,4 +1,4 @@
-# Unsupervised deformable registration of brain MRI
+# Unsupervised deformable and diffeomorphic registration of brain MRI
 
 Registration means finding the deformation that maps one brain scan onto another, so the same
 structures line up. This project trains a small neural network to do it in a fraction of a
