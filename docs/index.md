@@ -145,7 +145,7 @@ nothing folds.*
 
 The baseline is SimpleITK's [10] diffeomorphic Demons [6], run on the same half-resolution images,
 with its field upsampled and scored exactly like the networks'. Only the field smoothing
-$$\sigma$$ and the number of iterations were tuned, by Dice on nine selection pairs (#0385–#0394):
+$$\sigma$$ and the number of iterations were tuned, by Dice on nine of the selection pairs (#0385–#0394):
 $$\sigma \in \{0.5, 0.75, 1, 1.5, 2\}$$ at 100 iterations and $$\sigma \in \{0.5, 0.75, 1\}$$ at 200.
 The chosen setting is $$\sigma = 0.75$$ with 100 iterations (selection Dice 0.717); 200 iterations
 scored lower. Tuning on labels gives Demons an advantage the networks did not get, so the
@@ -309,7 +309,7 @@ times for VoxelMorph and two widely used classical tools.
 | method | per pair, 2 mm (measured) | per pair, 1 mm | 1,000 pairs at 1 mm |
 |---|---|---|---|
 | network, GPU | 0.3 s | 0.45 s (published VoxelMorph [2]) | ≈ 8 min |
-| network, CPU (4 threads) | ≈ 4 s | ≈ 30 s (estimate; 57 s published [2]) | ≈ 9 h |
+| network, CPU (4 threads) | ≈ 4 s | ≈ 30 s (estimate; 57 s published [2]) | ≈ 8 h |
 | Demons, CPU (4 threads) | 6.1 s | ≈ 50 s (estimate, 100 iterations) | ≈ 14 h |
 | NiftyReg, CPU | - | 2,347 s (published [2]) | ≈ 27 days |
 | ANTs SyN, CPU | - | 9,059 s (published [2]) | ≈ 105 days |
@@ -336,7 +336,7 @@ all, and this holds across two seeds. Third, below $$\lambda \approx 0.1$$, loos
 buys image similarity rather than anatomy, at the cost of folds. Fourth, against the
 optimisation-based baseline, the learned approach is the more promising one on two counts while
 matching its mean accuracy (0.720 against 0.719). It is more consistent: every network with
-$$\lambda \le 0.5$$ improved all 19 pairs, with about half the spread across pairs (0.035 against
+$$\lambda \le 0.5$$ improved all 19 pairs, with less spread across pairs (0.035–0.048 against
 0.078) and a better worst pair (0.657 against 0.529), while tuned Demons made one pair worse than no
 registration. It is also faster where it matters: a new pair takes one forward pass of about 0.3 s
 on a GPU instead of a fresh optimisation, and since the optimisation was paid for once in training,
@@ -367,7 +367,12 @@ need.
 
 For the application that motivated this project, the main result is the useful one. Carrying
 contours from one scan to another in radiotherapy needs a map that is invertible and does not fold,
-and the diffeomorphic network provides that at no cost in accuracy.
+and the diffeomorphic network provides that at no cost in accuracy. For clinical use, the AAPM Task Group 132
+report [12] recommends checking a deformable registration with contour overlap, surface distance
+and the Jacobian determinant, the last specifically to catch physically impossible deformations.
+These are the quantities reported here, and the diffeomorphic network passes the Jacobian check by
+construction rather than by inspection. TG-132's numeric tolerances are set for scans of the same
+patient, so the inter-subject numbers here are not a clinical validation.
 
 ## 5. Reproducibility
 
@@ -406,6 +411,9 @@ two minutes.
 11. D. S. Marcus et al. Open Access Series of Imaging Studies (OASIS): cross-sectional MRI
     data in young, middle aged, nondemented, and demented older adults. *Journal of
     Cognitive Neuroscience* 19(9), 2007.
+12. K. K. Brock, S. Mutic, T. R. McNutt, H. Li, M. L. Kessler. Use of image registration and
+    fusion algorithms and techniques in radiotherapy: Report of the AAPM Radiation Therapy
+    Committee Task Group No. 132. *Medical Physics* 44(7), e43–e76, 2017.
 
 Data were provided by OASIS. OASIS-1: Cross-Sectional: Principal Investigators: D. Marcus,
 R. Buckner, J. Csernansky, J. Morris; P50 AG05681, P01 AG03991, P01 AG026276, R01 AG021910,

@@ -46,6 +46,7 @@ On the same 4 CPU threads a network takes ~4 s, so the speed-up is mostly the GP
 | [`results.ipynb`](results.ipynb) | every table and figure of the write-up |
 | `results/half/` | per run: `best.pt` (1 MB), training history, config; per-pair scores in `eval/` |
 | [`voxelmorph_oasis.ipynb`](voxelmorph_oasis.ipynb) | tutorial notebook, quarter resolution (midterm) |
+| `results/` (top level) | midterm runs at quarter resolution, used by the tutorial notebook |
 | [`test_vxm.py`](test_vxm.py) | 22 tests, no data needed |
 | `docs/`, `animation/` | the write-up, figures and animations |
 
