@@ -1,6 +1,6 @@
 # GitHub Pages settings for the write-up (Settings -> Pages -> Deploy from a branch -> main, /docs).
-title: Unsupervised deformable and diffeomorphic registration of brain MRI
-description: VoxelMorph from scratch on Learn2Reg OASIS, with a diffeomorphic extension
+title: Diffeomorphic Registration of Brain MRI
+description: A from-scratch PyTorch VoxelMorph, plain and diffeomorphic, trained without labels on Learn2Reg OASIS and compared with a tuned Demons baseline.
 theme: jekyll-theme-cayman
 markdown: kramdown
 kramdown:

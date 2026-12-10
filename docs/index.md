@@ -1,6 +1,6 @@
 ---
 layout: default
-title: Unsupervised deformable and diffeomorphic registration of brain MRI
+title: Diffeomorphic Registration of Brain MRI
 ---
 
 Kaan Dere · [code](https://github.com/kdere001/voxelmorph-oasis) ·
