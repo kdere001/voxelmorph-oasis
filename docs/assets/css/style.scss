@@ -5,3 +5,7 @@
 
 // Header: dark slate instead of the default green-blue gradient.
 .page-header { background: #1f2937; }
+
+// Tables: smaller text; keep numbers like "0.720 ± 0.035" on one line, let method names wrap.
+.main-content table { font-size: 0.8em; }
+.main-content table td:not(:first-child) { white-space: nowrap; }
