@@ -3,3 +3,8 @@ numpy>=1.24
 nibabel>=5.0
 matplotlib>=3.7
 scipy>=1.10
+pandas>=2.0
+tabulate>=0.9      # pandas.to_markdown in results.ipynb
+SimpleITK>=2.3     # demons.py only
+jupyterlab
+pytest

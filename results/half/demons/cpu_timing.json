@@ -1,0 +1,37 @@
+{
+ "networks": {
+  "plain_lam0.5": {
+   "seconds_median": 4.592344207689166,
+   "diffeo": false
+  },
+  "plain_lam0.1": {
+   "seconds_median": 4.595989207737148,
+   "diffeo": false
+  },
+  "plain_lam2": {
+   "seconds_median": 3.7992882085964084,
+   "diffeo": false
+  },
+  "diffeo_lam0.1": {
+   "seconds_median": 4.100617832504213,
+   "diffeo": true
+  },
+  "plain_lam0.03": {
+   "seconds_median": 4.09819991607219,
+   "diffeo": false
+  },
+  "diffeo_lam0.03": {
+   "seconds_median": 4.5498936250805855,
+   "diffeo": true
+  }
+ },
+ "machine": {
+  "threads": 4,
+  "cpu": "arm64",
+  "load_avg_1_5_15": [
+   3.6171875,
+   4.6240234375,
+   7.2001953125
+  ]
+ }
+}

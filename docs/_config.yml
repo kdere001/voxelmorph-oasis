@@ -1,0 +1,7 @@
+# GitHub Pages settings for the write-up (Settings -> Pages -> Deploy from a branch -> main, /docs).
+title: Unsupervised deformable registration of brain MRI
+description: VoxelMorph from scratch on Learn2Reg OASIS, with a diffeomorphic extension
+theme: jekyll-theme-primer
+markdown: kramdown
+kramdown:
+  math_engine: mathjax

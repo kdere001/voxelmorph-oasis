@@ -1,0 +1,19 @@
+{
+ "data_dir": "data/OASIS",
+ "cache_dir": "data/half",
+ "out_dir": "results/half",
+ "shape": [
+  80,
+  112,
+  96
+ ],
+ "seed": 1,
+ "lr": 0.001,
+ "val_every": 250,
+ "grad_clip": 1.0,
+ "name": "plain_lam0.03_seed1",
+ "lam": 0.03,
+ "steps": 4000,
+ "train": "0001-0384",
+ "select": "0385-0394"
+}

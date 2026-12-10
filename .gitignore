@@ -7,3 +7,14 @@ __pycache__/
 .ipynb_checkpoints/
 .venv/
 .DS_Store
+logs/
+
+# Local only: figure PDFs (the PNGs in docs/figures are the published copies) and resume checkpoints.
+results/figures/
+results/half/*/last.pt
+.pytest_cache/
+# Long narrated draft animation: kept locally, not published.
+animation/draft/
+media/
+animation/cache/
+animation/plain_vs_diffeo.py

@@ -1,81 +1,64 @@
 # Unsupervised deformable registration of brain MRI
 
-A from-scratch PyTorch reimplementation of [VoxelMorph](https://arxiv.org/abs/1809.05231),
-trained on OASIS brain MRI from the Learn2Reg 2021 task. A small U-Net takes two scans and
-outputs a displacement field that aligns one to the other. The experiment measures how the
-smoothness weight λ trades accuracy against plausible deformations.
+Registration means finding the deformation that maps one brain scan onto another, so the same
+structures line up. This project trains a small neural network to do it in a fraction of a
+second, learning only from the images, never from labels.
 
-**Segmentation labels are never in the loss.** The loss is image similarity after warping
-plus a smoothness penalty, so the labels give an independent check through Dice.
+<p align="center"><img src="docs/figures/registration_loop.gif" width="640"
+alt="A moving brain scan laid over a fixed one and deformed until its structures line up"></p>
 
-Everything is in one notebook, [`voxelmorph_oasis.ipynb`](voxelmorph_oasis.ipynb): data,
-warp, U-Net, losses, metrics, 11 correctness checks, baselines, training, the λ sweep and
-the figures.
+**Full write-up:** [kdere001.github.io/voxelmorph-oasis](https://kdere001.github.io/voxelmorph-oasis/)
 
-## Running it
+## In short
 
-To just see the results, open the notebook on GitHub: its figures and tables are saved in it.
-Running it needs the data below, which is not in this repo.
-
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt jupyterlab
-jupyter lab voxelmorph_oasis.ipynb
-```
-
-| `RETRAIN` | what runs | time |
-| --- | --- | --- |
-| `False` (default) | loads the weights and scores in `results/`, redraws the figures | about 4 min on an M2 |
-| `True` | retrains all five λ and rescores them, overwriting `results/` | about 90 min on an M2 |
+- **What:** a from-scratch PyTorch reimplementation of VoxelMorph and its diffeomorphic variant,
+  on 414 OASIS brain MRIs from the Learn2Reg 2021 challenge (Task 3).
+- **Model:** U-Net, 272k parameters. Loss: image MSE after warping + λ · smoothness. The
+  diffeomorphic version outputs a velocity field and integrates it by scaling and squaring
+  (7 steps), so the map is invertible by construction.
+- **Protocol:** split by subject before training; trained at half resolution (80×112×96) and
+  scored at 1 mm on the 19 official validation pairs with the challenge's metrics. Labels are
+  used only for scoring.
+- **Baseline:** diffeomorphic Demons (SimpleITK), tuned on separate selection pairs.
 
 ## Results
 
-56 validation pairs, one training run per λ.
-
-| method | mean Dice | gain | pairs improved | folding % | SDlogJ |
+| method | Dice | worst pair | HD95 (mm) | folded voxels | s / pair |
 | --- | --- | --- | --- | --- | --- |
-| identity (floor) | 0.5801 ± 0.0630 | - | - | 0.000 | 0.0000 |
-| affine (per pair) | 0.5770 ± 0.0630 | -0.0031 | 15/56 | 0.000 | 0.0000 |
-| model, lambda = 0.01 | 0.5568 ± 0.0514 | -0.0233 | 22/56 | 1.008 | 1.3874 |
-| model, lambda = 0.1 | 0.6040 ± 0.0439 | +0.0239 | 42/56 | 0.024 | 0.3278 |
-| model, lambda = 0.5 | 0.6045 ± 0.0448 | +0.0244 | 49/56 | 0.000 | 0.1254 |
-| model, lambda = 2 | 0.5870 ± 0.0567 | +0.0070 | 53/56 | 0.000 | 0.0445 |
-| model, lambda = 8 | 0.5804 ± 0.0626 | +0.0003 | 21/56 | 0.000 | 0.0135 |
+| no registration | 0.572 ± 0.052 | 0.452 | 4.09 | - | - |
+| Demons, tuned | 0.719 ± 0.078 | 0.529 | 3.03 | 0 | 6.1, CPU |
+| plain, λ = 0.03 | 0.721 ± 0.048 | 0.615 | 2.84 | 0.45 % | 0.28, GPU |
+| **diffeomorphic, λ = 0.1** | **0.720 ± 0.035** | **0.657** | **2.83** | **0** | 0.34, GPU |
+| VoxelMorph-huge, full res. (published) | 0.847 ± 0.014 | | 1.55 | | |
 
-## Not done yet
+The diffeomorphic network matches the best plain network with zero folding, and both match
+tuned Demons with a better worst case. A second training seed gives 0.717 for both; seed-to-seed
+differences (~0.008) exceed the plain-diffeo gap, so the claim is equal accuracy without folding.
+On the same 4 CPU threads a network takes ~4 s, so the speed-up is mostly the GPU.
 
-- Half resolution (80×112×96) on all 414 subjects
-- LNCC instead of MSE
-- The diffeomorphic variant
-- A comparison against published VoxelMorph
-- Repeats over several seeds
+## Repo
 
-## Data
+| file | what it is |
+| --- | --- |
+| [`vxm.py`](vxm.py) | model, warping, diffeomorphic integration, Learn2Reg metrics |
+| [`run.py`](run.py), [`train.sh`](train.sh) | experiment list, resumable training, evaluation |
+| [`demons.py`](demons.py) | classical baseline: tuning, scoring, CPU timing |
+| [`results.ipynb`](results.ipynb) | every table and figure of the write-up |
+| `results/half/` | per run: `best.pt` (1 MB), training history, config; per-pair scores in `eval/` |
+| [`voxelmorph_oasis.ipynb`](voxelmorph_oasis.ipynb) | tutorial notebook, quarter resolution (midterm) |
+| [`test_vxm.py`](test_vxm.py) | 22 tests, no data needed |
+| `docs/`, `animation/` | the write-up, figures and animations |
 
-The scans are not in this repo because the OASIS Data Use Agreement restricts sharing them.
-By downloading them you agree to the
-[agreement](https://sites.wustl.edu/oasisbrains/home/access).
+## Reproduce
 
-1. On the [Learn2Reg datasets page](https://learn2reg.grand-challenge.org/Datasets/), scroll
-   to the **L2R-Dataset (pre-2022)** table and use the download link in its **OASIS** column
-   (1.3 GB). Do not use the OASIS section higher up the page: it links to a different site.
-2. Extract it into `data/` (`unzip OASIS.zip -d data/`), so that the scans are in these folders:
+```bash
+pip install -r requirements.txt
+pytest test_vxm.py          # seconds, no data
+python run.py eval          # rescore all saved models, then run results.ipynb (~20 min)
+./train.sh plain            # also: diffeo, seeds (~2.4 h per run on an M2, 22 h for all nine)
+```
 
-   ```
-   data/OASIS/imagesTr/OASIS_0001_0000.nii.gz
-   data/OASIS/labelsTr/OASIS_0001_0000.nii.gz
-   data/OASIS/masksTr/OASIS_0001_0000.nii.gz
-   ```
-
-3. Run the notebook. There is no separate preprocessing step: the first run downsamples the
-   40 subjects it uses (32 train, 8 validation) to 40×56×48 at 4 mm and saves them to
-   `data/quarter/`, which took a few seconds on an M2. Later runs reuse those files.
-
-Source: [Learn2Reg 2021, Task 3](https://learn2reg.grand-challenge.org/Learn2Reg2021/),
-prepared by Hoopes and Dalca for [HyperMorph](https://arxiv.org/abs/2101.01035) from
-[OASIS](https://sites.wustl.edu/oasisbrains/).
-
-Data were provided by OASIS. OASIS-1: Cross-Sectional: Principal Investigators: D. Marcus,
-R. Buckner, J. Csernansky, J. Morris; P50 AG05681, P01 AG03991, P01 AG026276, R01 AG021910,
-P20 MH071616, U24 RR021382. Citation: Marcus et al., 2007,
-[doi:10.1162/jocn.2007.19.9.1498](https://doi.org/10.1162/jocn.2007.19.9.1498).
+**Data.** Not redistributed (OASIS Data Use Agreement). Download the OASIS set from the
+**L2R-Dataset (pre-2022)** table on the [Learn2Reg datasets page](https://learn2reg.grand-challenge.org/Datasets/)
+and unzip it into `data/`; downsampled copies are made on first use. Data were provided by OASIS
+(Marcus et al., 2007, [doi:10.1162/jocn.2007.19.9.1498](https://doi.org/10.1162/jocn.2007.19.9.1498)).
