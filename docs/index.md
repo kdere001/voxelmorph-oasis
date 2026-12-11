@@ -134,13 +134,13 @@ $$\lambda$$. The diffeomorphic network is trained with $$\lambda$$ = 0.1 and 0.0
 <video src="figures/diffeo_loop.mp4" poster="figures/diffeo_loop_poster.png"
        autoplay loop muted playsinline style="display:block; width:70%; margin:0 auto"></video>
 
-*Animation 2. One 2D swirl field used two ways. Plain, $$x \mapsto x + u(x)$$: each point jumps
-along its own straight arrow. Neighbouring straight paths cross (red marks), the row of points folds
-back on itself, and on the whole grid 14 % of the area folds (red).
+*Animation 2. One 2D swirl field used two ways, on the same row of points. Plain,
+$$x \mapsto x + u(x)$$: each point jumps along its own straight arrow. Neighbouring straight paths
+cross (red marks), the row folds back on itself, and on the whole grid 14 % of the area folds (red).
 Diffeomorphic, $$x \mapsto x + \int_0^1 v(x_t)\,dt \approx x + \sum_k v(x_k)\,\Delta t$$ with
 $$x_0 = x$$: the same field is a velocity, and each point takes 10 small steps, each along the field
-where it has got to. The steps stack tip to tail, their sum (blue) is the final displacement, and
-nothing folds.*
+where it has got to. The steps stack tip to tail and their sum (blue) is the final displacement; the
+paths curve and never cross, the row winds into a spiral, and nothing folds.*
 
 ### 2.4 Classical baseline: diffeomorphic Demons
 

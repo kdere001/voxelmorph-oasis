@@ -1,9 +1,11 @@
-"""A 17-second looping figure: one field used as a plain displacement, then as a velocity.
+"""A 17-second looping figure: one field used as a plain displacement, then as a velocity,
+on the same row of points.
 
-Plain: a row of points each jumps along its own straight arrow, x |-> x + u(x). Neighbouring
-straight paths cross (red marks), the row folds back on itself, and the warped grid folds (red).
+Plain: each point jumps along its own straight arrow, x |-> x + u(x). Neighbouring straight
+paths cross (red marks), the row folds back on itself, and the warped grid folds (red).
 Diffeomorphic: the same field is a velocity; each point takes small steps, each along the
-field where it has got to, so the steps stack tip to tail and the grid flows without folding.
+field where it has got to, so the steps stack tip to tail, the paths curve and never cross,
+and the row winds into a spiral while the grid flows without folding.
 Their sum (blue) is the final displacement: x |-> x + int_0^1 v(x_t) dt ~ x + sum_k v(x_k) dt.
 
 Render from the repo root (Manim Community 0.20, CPU):
@@ -60,13 +62,6 @@ to_local = lambda p: (p[:, :2] - C[:2]) / S
 pt = lambda q: to_screen(np.asarray(q, float).reshape(1, 2))[0]
 
 N_LINES, N_PTS = 19, 160
-TRACK = np.array([[0.25 * np.cos(a), 0.25 * np.sin(a)] for a in np.deg2rad([30, 210])] +
-                 [[0.52 * np.cos(a), 0.52 * np.sin(a)] for a in np.deg2rad([120, 300])])
-
-
-ROW_Y = 0.35
-ROW = np.column_stack([np.linspace(-0.9, 0.9, 21), np.full(21, ROW_Y)])
-ROW_LINE = np.column_stack([np.linspace(-1, 1, 400), np.full(400, ROW_Y)])
 
 
 def _crossings(P):
@@ -84,14 +79,23 @@ def _crossings(P):
     return out
 
 
-BUNDLE = slice(5, 10)   # five neighbouring points whose straight paths cross mid-flight
-CROSS = _crossings(ROW[BUNDLE])
+# a row of 21 points; five neighbours (highlighted) have straight paths that cross mid-flight
+ROW_Y = 0.35
+PTS = np.column_stack([np.linspace(-0.9, 0.9, 21), np.full(21, ROW_Y)])
+HI = list(range(5, 10))
+CURVES = [np.column_stack([np.linspace(-1, 1, 400), np.full(400, ROW_Y)])]
+CROSS = _crossings(PTS[HI])
+LO = [k for k in range(len(PTS)) if k not in HI]
 
 
-def row_dots():
-    hi = set(range(len(ROW))[BUNDLE])
-    return VGroup(*[Dot(pt(p), radius=0.045 if k in hi else 0.03, color=INK if k in hi else INK2)
-                    for k, p in enumerate(ROW)])
+def point_dots():
+    return VGroup(*[Dot(pt(p), radius=0.05 if k in HI else 0.03, color=INK if k in HI else INK2)
+                    for k, p in enumerate(PTS)])
+
+
+def curves(fn=None):
+    return VGroup(*[VMobject(stroke_color=PLAIN, stroke_width=3.5).set_points_as_corners(
+        to_screen(c if fn is None else fn(c))) for c in CURVES])
 
 
 def lines(n_pts=N_PTS):
@@ -142,33 +146,29 @@ class DiffeoLoop(Scene):
     def note(self, text, color):
         return Tx(text, 24, color=color).to_corner(UR, buff=0.32)
 
-    def construct(self):
-        frame = Square(2 * S, stroke_color=GRID_C, stroke_width=1).move_to(C)
+    def first_frame(self):
+        return grid(PLAIN, opacity=0.45), curves(), point_dots(), self.label("plain", r"x \mapsto x + u(x)", PLAIN)
 
-        # ---- plain: a row of points, each jumps along its own straight arrow ----
-        g = grid(PLAIN, opacity=0.45)
-        lab = self.label("plain", r"x \mapsto x + u(x)", PLAIN)
-        row = ROW
-        line = VMobject(stroke_color=PLAIN, stroke_width=3.5).set_points_as_corners(to_screen(ROW_LINE))
-        dots = row_dots()
+    def construct(self):
+        # ---- plain: every point jumps along its own straight arrow ----
+        g, line, dots, lab = self.first_frame()
         self.add(g, line, dots, lab)
         self.wait(0.3)
-        ends = plain_map(row, 1.0)
-        hi = set(range(len(row))[BUNDLE])
-        jumps = VGroup(*[Arrow(pt(p), pt(e), buff=0, color=INK if k in hi else GRID_C,
-                               stroke_width=2.6 if k in hi else 1.4, tip_length=0.13 if k in hi else 0.09,
+        ends = plain_map(PTS, 1.0)
+        jumps = VGroup(*[Arrow(pt(p), pt(e), buff=0, color=INK if k in HI else GRID_C,
+                               stroke_width=2.6 if k in HI else 1.4, tip_length=0.13 if k in HI else 0.09,
                                max_tip_length_to_length_ratio=0.3, max_stroke_width_to_length_ratio=20)
-                         for k, (p, e) in enumerate(zip(row, ends))])
-        self.play(LaggedStart(*[GrowArrow(j) for j in jumps], lag_ratio=0.06), run_time=1.0)
+                         for k, (p, e) in enumerate(zip(PTS, ends))])
+        self.play(LaggedStart(*[GrowArrow(j) for j in jumps], lag_ratio=0.03), run_time=1.0)
 
-        # move the points along their arrows; the line through them folds over itself,
-        # and a red mark appears wherever two straight paths cross once both points have passed
+        # move the points along their arrows; a red mark appears wherever two straight paths
+        # cross, once both points have passed it
         a_t = ValueTracker(0.0)
         dots.add_updater(lambda m: [d.move_to(pt(p + a_t.get_value() * vel(p[None])[0]))
-                                    for d, p in zip(m, row)])
-        line.add_updater(lambda m: m.set_points_as_corners(
-            to_screen(plain_map(ROW_LINE, a_t.get_value()))))
-        marks = VGroup(*[Dot(pt(x), radius=0.055, color=FOLD).set_opacity(0) for x, _ in CROSS])
+                                    for d, p in zip(m, PTS)])
+        line.add_updater(lambda m: [c.set_points_as_corners(to_screen(plain_map(q, a_t.get_value())))
+                                    for c, q in zip(m, CURVES)])
+        marks = VGroup(*[Dot(pt(x), radius=0.05, color=FOLD).set_opacity(0) for x, _ in CROSS])
         marks.add_updater(lambda m: [d.set_opacity(1.0 if a_t.get_value() >= tc else 0.0)
                                      for d, (_, tc) in zip(m, CROSS)])
         self.add(marks)
@@ -179,40 +179,39 @@ class DiffeoLoop(Scene):
         self.play(FadeIn(cross_note), run_time=0.4)
         self.wait(1.0)
 
-        # now the whole grid: the same crossing, everywhere it happens, is folding
+        # now the whole grid: where paths cross, the grid folds
         self.play(warp(g, plain_map, 1.6), FadeOut(VGroup(jumps, marks)), run_time=1.6)
         red = folded_segments(); note = self.note("14 % folded", FOLD)
         self.play(Create(red, lag_ratio=0.0), ReplacementTransform(cross_note, note), run_time=0.6)
         self.wait(1.4)
-        jumps = line
 
-        # ---- back to the undeformed grid ----
+        # ---- back to the undeformed grid, same points ----
         g2 = grid(DIFFEO)
-        dots2 = VGroup(*[Dot(pt(p), radius=0.055, color=INK) for p in TRACK])
+        line2 = curves(); dots2 = point_dots()
         lab2 = self.label("diffeomorphic", r"\textstyle x \mapsto x + \int_0^1 v(x_t)\,dt \;\approx\; x + \sum_k v(x_k)\,\Delta t", DIFFEO)
-        self.play(FadeOut(VGroup(g, red, jumps, dots, note)), FadeIn(VGroup(g2, dots2)),
+        self.play(FadeOut(VGroup(g, red, line, dots, note)), FadeIn(VGroup(g2, line2, dots2)),
                   ReplacementTransform(lab, lab2), run_time=0.8)
         self.wait(0.2)
 
-        # ---- diffeomorphic: small steps, tip to tail ----
-        n, pos, chain = 10, TRACK.copy(), VGroup()
+        # ---- diffeomorphic: small steps, tip to tail; the other points trace their curved paths ----
+        n, pos, chain = 10, PTS.copy(), VGroup()
         for k in range(n):
             nxt = flow_map(pos, 1.0 / n)
-            step = VGroup(*[arrow(a, b, INK, 3.5, 0.42) for a, b in zip(pos, nxt)])
-            self.play(*[GrowArrow(s) for s in step],
+            step = VGroup(*[arrow(pos[i], nxt[i], INK, 3.5, 0.42) for i in HI])
+            trail = VGroup(*[Line(pt(pos[i]), pt(nxt[i]), color=INK2, stroke_width=1.4) for i in LO])
+            self.play(*[GrowArrow(s) for s in step], *[Create(t) for t in trail],
                       warp(g2, lambda q, a: flow_map(q, a / n), 0.32, rate_func=linear),
+                      warp(line2, lambda q, a: flow_map(q, a / n), 0.32, rate_func=linear)
+                      if CURVES else Wait(0.32),
                       *[d.animate.move_to(pt(b)) for d, b in zip(dots2, nxt)],
                       run_time=0.32, rate_func=linear)
-            chain.add(step); pos = nxt
-        net = VGroup(*[arrow(a, b, DIFFEO, 4.5, 0.14) for a, b in zip(TRACK, pos)])
+            chain.add(step, trail); pos = nxt
+        net = VGroup(*[arrow(PTS[i], pos[i], DIFFEO, 4.5, 0.14) for i in HI])
         note2 = self.note("0 % folded", INK2)
         self.play(LaggedStart(*[GrowArrow(a) for a in net], lag_ratio=0.1), FadeIn(note2), run_time=0.8)
         self.wait(1.6)
 
         # ---- fade back to the first frame, so the loop is seamless ----
-        g0 = grid(PLAIN, opacity=0.45)
-        line0 = VMobject(stroke_color=PLAIN, stroke_width=3.5).set_points_as_corners(to_screen(ROW_LINE))
-        dots0 = row_dots()
-        lab0 = self.label("plain", r"x \mapsto x + u(x)", PLAIN)
-        self.play(FadeOut(VGroup(g2, chain, net, dots2, note2)), FadeIn(VGroup(g0, line0, dots0)),
+        g0, line0, dots0, lab0 = self.first_frame()
+        self.play(FadeOut(VGroup(g2, line2, chain, net, dots2, note2)), FadeIn(VGroup(g0, line0, dots0)),
                   ReplacementTransform(lab2, lab0), run_time=0.8)
