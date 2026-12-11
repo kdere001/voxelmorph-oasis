@@ -3,9 +3,13 @@
 
 @import "{{ site.theme }}";
 
-// Header: dark slate instead of the default green-blue gradient.
-.page-header { background: #1f2937; }
+// Header: dark slate that turns into the heading green, instead of the default green-blue gradient.
+.page-header { background: linear-gradient(120deg, #1f2937 45%, #0e6b3a); }
 
 // Tables: smaller text; keep numbers like "0.720 ± 0.035" on one line, let method names wrap.
 .main-content table { font-size: 0.8em; }
 .main-content table td:not(:first-child) { white-space: nowrap; }
+
+// Section headings: a darker green than Cayman's default #159957.
+.main-content h1, .main-content h2, .main-content h3,
+.main-content h4, .main-content h5, .main-content h6 { color: #0e6b3a; }
