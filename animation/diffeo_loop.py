@@ -1,6 +1,7 @@
-"""A 10-second looping figure: one field used as a plain displacement, then as a velocity.
+"""A 17-second looping figure: one field used as a plain displacement, then as a velocity.
 
-Plain: each point jumps along one straight arrow, x |-> x + u(x); the grid folds (red).
+Plain: a row of points each jumps along its own straight arrow, x |-> x + u(x). Neighbouring
+straight paths cross (red marks), the row folds back on itself, and the warped grid folds (red).
 Diffeomorphic: the same field is a velocity; each point takes small steps, each along the
 field where it has got to, so the steps stack tip to tail and the grid flows without folding.
 Their sum (blue) is the final displacement: x |-> x + int_0^1 v(x_t) dt ~ x + sum_k v(x_k) dt.
@@ -63,6 +64,36 @@ TRACK = np.array([[0.25 * np.cos(a), 0.25 * np.sin(a)] for a in np.deg2rad([30, 
                  [[0.52 * np.cos(a), 0.52 * np.sin(a)] for a in np.deg2rad([120, 300])])
 
 
+ROW_Y = 0.35
+ROW = np.column_stack([np.linspace(-0.9, 0.9, 21), np.full(21, ROW_Y)])
+ROW_LINE = np.column_stack([np.linspace(-1, 1, 400), np.full(400, ROW_Y)])
+
+
+def _crossings(P):
+    """Where the straight paths p -> p + u(p) of two points cross, and the time both have passed it."""
+    Q = P + vel(P); out = []
+    for i in range(len(P)):
+        for j in range(i + 1, len(P)):
+            d1, d2, w = Q[i] - P[i], Q[j] - P[j], P[j] - P[i]
+            den = d1[0] * d2[1] - d1[1] * d2[0]
+            if abs(den) < 1e-12:
+                continue
+            s = (w[0] * d2[1] - w[1] * d2[0]) / den; t = (w[0] * d1[1] - w[1] * d1[0]) / den
+            if 0 < s < 1 and 0 < t < 1:
+                out.append((P[i] + s * d1, max(s, t)))
+    return out
+
+
+BUNDLE = slice(5, 10)   # five neighbouring points whose straight paths cross mid-flight
+CROSS = _crossings(ROW[BUNDLE])
+
+
+def row_dots():
+    hi = set(range(len(ROW))[BUNDLE])
+    return VGroup(*[Dot(pt(p), radius=0.045 if k in hi else 0.03, color=INK if k in hi else INK2)
+                    for k, p in enumerate(ROW)])
+
+
 def lines(n_pts=N_PTS):
     s = np.linspace(-1, 1, n_pts)
     for a in np.linspace(-1, 1, N_LINES):
@@ -114,21 +145,46 @@ class DiffeoLoop(Scene):
     def construct(self):
         frame = Square(2 * S, stroke_color=GRID_C, stroke_width=1).move_to(C)
 
-        # ---- plain: one straight jump per point ----
-        g = grid(PLAIN)
-        dots = VGroup(*[Dot(pt(p), radius=0.055, color=INK) for p in TRACK])
+        # ---- plain: a row of points, each jumps along its own straight arrow ----
+        g = grid(PLAIN, opacity=0.45)
         lab = self.label("plain", r"x \mapsto x + u(x)", PLAIN)
-        self.add(g, dots, lab)
-        self.wait(0.4)
-        jumps = VGroup(*[arrow(p, plain_map(p[None], 1.0)[0], INK, 3.5, 0.13) for p in TRACK])
-        self.play(LaggedStart(*[GrowArrow(j) for j in jumps], lag_ratio=0.12), run_time=0.9)
-        self.play(warp(g, plain_map, 1.8),
-                  UpdateFromAlphaFunc(dots, lambda m, a: [d.move_to(pt(plain_map(p[None], a)[0]))
-                                                          for d, p in zip(m, TRACK)],
-                                      run_time=1.8, rate_func=smooth))
+        row = ROW
+        line = VMobject(stroke_color=PLAIN, stroke_width=3.5).set_points_as_corners(to_screen(ROW_LINE))
+        dots = row_dots()
+        self.add(g, line, dots, lab)
+        self.wait(0.3)
+        ends = plain_map(row, 1.0)
+        hi = set(range(len(row))[BUNDLE])
+        jumps = VGroup(*[Arrow(pt(p), pt(e), buff=0, color=INK if k in hi else GRID_C,
+                               stroke_width=2.6 if k in hi else 1.4, tip_length=0.13 if k in hi else 0.09,
+                               max_tip_length_to_length_ratio=0.3, max_stroke_width_to_length_ratio=20)
+                         for k, (p, e) in enumerate(zip(row, ends))])
+        self.play(LaggedStart(*[GrowArrow(j) for j in jumps], lag_ratio=0.06), run_time=1.0)
+
+        # move the points along their arrows; the line through them folds over itself,
+        # and a red mark appears wherever two straight paths cross once both points have passed
+        a_t = ValueTracker(0.0)
+        dots.add_updater(lambda m: [d.move_to(pt(p + a_t.get_value() * vel(p[None])[0]))
+                                    for d, p in zip(m, row)])
+        line.add_updater(lambda m: m.set_points_as_corners(
+            to_screen(plain_map(ROW_LINE, a_t.get_value()))))
+        marks = VGroup(*[Dot(pt(x), radius=0.055, color=FOLD).set_opacity(0) for x, _ in CROSS])
+        marks.add_updater(lambda m: [d.set_opacity(1.0 if a_t.get_value() >= tc else 0.0)
+                                     for d, (_, tc) in zip(m, CROSS)])
+        self.add(marks)
+        self.play(a_t.animate.set_value(1.0), run_time=3.0, rate_func=linear)
+        for m in (dots, line, marks):
+            m.clear_updaters()
+        cross_note = self.note("paths cross", FOLD)
+        self.play(FadeIn(cross_note), run_time=0.4)
+        self.wait(1.0)
+
+        # now the whole grid: the same crossing, everywhere it happens, is folding
+        self.play(warp(g, plain_map, 1.6), FadeOut(VGroup(jumps, marks)), run_time=1.6)
         red = folded_segments(); note = self.note("14 % folded", FOLD)
-        self.play(Create(red, lag_ratio=0.0), FadeIn(note), run_time=0.6)
+        self.play(Create(red, lag_ratio=0.0), ReplacementTransform(cross_note, note), run_time=0.6)
         self.wait(1.4)
+        jumps = line
 
         # ---- back to the undeformed grid ----
         g2 = grid(DIFFEO)
@@ -154,7 +210,9 @@ class DiffeoLoop(Scene):
         self.wait(1.6)
 
         # ---- fade back to the first frame, so the loop is seamless ----
-        g0 = grid(PLAIN); dots0 = VGroup(*[Dot(pt(p), radius=0.055, color=INK) for p in TRACK])
+        g0 = grid(PLAIN, opacity=0.45)
+        line0 = VMobject(stroke_color=PLAIN, stroke_width=3.5).set_points_as_corners(to_screen(ROW_LINE))
+        dots0 = row_dots()
         lab0 = self.label("plain", r"x \mapsto x + u(x)", PLAIN)
-        self.play(FadeOut(VGroup(g2, chain, net, dots2, note2)), FadeIn(VGroup(g0, dots0)),
+        self.play(FadeOut(VGroup(g2, chain, net, dots2, note2)), FadeIn(VGroup(g0, line0, dots0)),
                   ReplacementTransform(lab2, lab0), run_time=0.8)
